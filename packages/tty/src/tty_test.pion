@@ -1,0 +1,3 @@
+test "an invalid wake descriptor reports failure" {
+  if wake(-1) { panic("invalid descriptor") }
+}

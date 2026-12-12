@@ -1,0 +1,201 @@
+import "app"
+import "cellbuf"
+import "cli"
+import "fs"
+import "input"
+import "json"
+import "richtext"
+import "widgets"
+
+struct Chat {
+  composer : widgets::Composer
+  history : Array[(String, String)]
+  mut expanded : Bool
+  mut width : Int
+  mut height : Int
+  mut mouse : Bool
+  mut theme : widgets::Theme
+  mut busy : Bool
+  mut draft : String
+  requests : Channel[Int]
+  chunks : Channel[String]
+}
+
+fn chat() -> Chat {
+  Chat::{composer: widgets::Composer::new(), history: [("Guide", "Send a message to start a local stream.")], expanded: false, width: 80, height: 20, mouse: true, theme: widgets::Theme::dark(), busy: false, draft: "", requests: Channel::new(1), chunks: Channel::new(8)}
+}
+
+// Only the worker waits between chunks. The UI has no periodic timer.
+fn worker(w : World, handle : app::WakeHandle, requests : Channel[Int], chunks : Channel[String]) -> Unit {
+  while requests.recv() is Some(_) {
+    for part in ["Local", " stream", " complete."] {
+      sleep_ms(w, 100)
+      let _ = chunks.send(part)
+      if !handle.wake() { return }
+    }
+    let _ = chunks.send("")
+    if !handle.wake() { return }
+  }
+}
+
+fn Chat::edit(self : Chat, w : World, event : input::Event) -> Array[app::Cmd] {
+  match event {
+    input::Event::Key(key, 0, _) if self.busy && key == input::KEY_ENTER => { return [] }
+    _ => ()
+  }
+  match self.composer.handle(event, self.width - 3) {
+    Send(text) => {
+      self.history.push(("You", text))
+      self.history.push(("Reply", ""))
+      self.busy = true
+      let _ = self.requests.send(1)
+      [app::Cmd::PrintLine("You: " + text)]
+    }
+    OpenExternalEditor(text) => {
+      match fs::create_temp_dir(w, "", "chat-*") {
+        Ok(dir) => {
+          let file = dir + "/draft.txt"
+          if fs_write(w, file, text) is Ok(_) {
+            self.draft = dir
+            return [app::Cmd::OpenEditor([env_get(w, "EDITOR").unwrap_or("vi"), file])]
+          }
+          let _ = fs::remove_all(w, dir)
+        }
+        Err(_) => ()
+      }
+      []
+    }
+    _ => []
+  }
+}
+
+fn Chat::update(self : Chat, w : World, event : app::Event) -> Array[app::Cmd] {
+  let commands = self.handle(w, event)
+  let cursor = if self.height >= 6 && self.width >= 4 {
+    self.composer.cursor_position(cellbuf::Rect::new(0, self.height - 4, self.width, 3))
+  } else { None }
+  commands.push(app::Cmd::SetCursor(cursor))
+  commands
+}
+
+fn Chat::handle(self : Chat, w : World, event : app::Event) -> Array[app::Cmd] {
+  match event {
+    Key(key, mods, kind) if kind == input::KIND_PRESS => {
+      if mods == input::MOD_CTRL && (key == 'c'.to_int() || key == 'q'.to_int()) { return [app::Cmd::Quit] }
+      if mods == input::MOD_ALT {
+        if key == 'z'.to_int() { return [app::Cmd::Suspend] }
+        if key == 'k'.to_int() { return [app::Cmd::CopyClipboard(self.composer.text())] }
+        if key == 'm'.to_int() {
+          self.mouse = !self.mouse
+          return [app::Cmd::SetMouse(self.mouse)]
+        }
+      }
+      if key == input::KEY_TAB && mods == 0 { self.expanded = !self.expanded }
+      else { return self.edit(w, input::Event::Key(key, mods, kind)) }
+    }
+    Mouse(0, _, 1, false) => self.expanded = !self.expanded
+    Key(key, mods, kind) => { return self.edit(w, input::Event::Key(key, mods, kind)) }
+    Paste(bytes) => { return self.edit(w, input::Event::Paste(bytes)) }
+    Resize(width, height) => { self.width = width; self.height = height }
+    EditorClosed(ok) => {
+      if self.draft != "" {
+        if ok {
+          match fs_read(w, self.draft + "/draft.txt") {
+            Ok(text) => self.composer.replace(text)
+            Err(_) => ()
+          }
+        }
+        let _ = fs::remove_all(w, self.draft)
+        self.draft = ""
+      }
+    }
+    Wake => {
+      let batch = []
+      let _ = self.chunks.try_drain(batch, 8)
+      let index = self.history.length() - 1
+      for part in batch {
+        if part == "" {
+          self.busy = false
+          return [app::Cmd::PrintLine("Reply: " + self.history[index].1)]
+        }
+        self.history[index] = ("Reply", self.history[index].1 + part)
+      }
+    }
+    _ => ()
+  }
+  []
+}
+
+fn message(author : String, text : String) -> json::Json {
+  let bold = json::Json::arr([json::Json::str("b"), json::Json::arr([json::Json::str(author)])])
+  json::Json::arr([json::Json::arr([json::Json::str("p"), json::Json::arr([bold, json::Json::str(": " + text)])])])
+}
+
+fn Chat::draw(self : Chat, screen : cellbuf::ScreenBuf) -> Unit {
+  let theme = self.theme
+  let width = screen.cols
+  let height = screen.rows
+  let accent = widgets::style(theme.accent, -1, 1)
+  let muted = widgets::style(theme.muted, -1, 0)
+  let size = width.to_string() + "x" + height.to_string()
+  let _ = screen.draw(1, 0, width, "Chat  " + size, accent)
+  let _ = screen.draw(1, 1, width, if self.expanded { "[-] Tool: local echo" } else { "[+] Tool: local echo" }, muted)
+  if self.expanded { let _ = screen.draw(1, 2, width, "No network access required.", muted) }
+  let top = if self.expanded { 4 } else { 3 }
+  let bottom = height - 4
+  let mut y = bottom
+  let mut i = self.history.length()
+  while y > top && i > 0 && width > 2 {
+    i = i - 1
+    let (name, text) = self.history[i]
+    let lines = richtext::markdown_lines("", message(name, text), width - 2, theme)
+    let area = cellbuf::Rect::new(1, top, width - 2, bottom - top)
+    y = y - lines.length()
+    for j in 0..<lines.length() { lines[j].draw(screen, area, y - top + j) }
+  }
+  if height >= 6 && width >= 4 {
+    self.composer.draw(screen, cellbuf::Rect::new(0, bottom, width, 3), theme, false)
+  }
+  let _ = screen.draw(1, height - 1, width, "Ctrl+C quit   Enter send   Ctrl+J newline   Tab tool   Ctrl+E edit", muted)
+}
+
+pub fn main(w : World) -> Int {
+  let cli = cli::Command::new("chat_demo").about("A local streaming chat.")
+  .arg(cli::Arg::new("inline").long("inline").action(cli::ArgAction::SetTrue).help("Keep scrollback."))
+  let args = match cli.parse_from_argv(world_args(w)) {
+    Ok(args) => args
+    Err(cli::CliError::DisplayHelp(help)) => { io_println(w, help); return 0 }
+    Err(error) => { io_eprintln(w, cli::cli_error_to_string(error)); return 2 }
+  }
+  let mode = if args.get_flag("inline") { app::ScreenMode::Inline(12) } else { app::ScreenMode::AltScreen }
+  let opts = app::Options::{..app::Options::default(), mode, mouse: !args.get_flag("inline")}
+  let result = AtomicInt::new(1)
+  scope(w, fn(s : Scope) -> Unit {
+    let model = chat()
+    model.mouse = opts.mouse
+    let requests = model.requests
+    let chunks = model.chunks
+    let handles : Channel[app::WakeHandle] = Channel::new(1)
+    spawn(s, fn() -> Unit {
+      match handles.recv() {
+        Some(handle) => worker(w, handle, requests, chunks)
+        None => ()
+      }
+    })
+    let ok = app::run(w, opts,
+      fn(handle : app::WakeHandle, caps : app::Capabilities) -> Array[app::Cmd] {
+        let bg = match caps.bg_rgb { Some((r, g, b)) => (r << 16) | (g << 8) | b; None => -1 }
+        model.theme = widgets::theme_for("auto", bg)
+        let _ = handles.send(handle)
+        []
+      },
+      fn(event : app::Event) -> Array[app::Cmd] { model.update(w, event) },
+      fn(screen : cellbuf::ScreenBuf) -> Unit { model.draw(screen) })
+    handles.close()
+    requests.close()
+    if model.draft != "" { let _ = fs::remove_all(w, model.draft) }
+    if ok { result.store(0) }
+  })
+  if result.load() != 0 { io_eprintln(w, "Run chat_demo in a foreground terminal.") }
+  result.load()
+}

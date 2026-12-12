@@ -1,0 +1,58 @@
+import "input"
+
+fn require(ok : Bool, message : String) -> Unit { if !ok { panic(message) } }
+
+test "idle sleeps forever, bursts coalesce, deadlines fire once" {
+  let s = Schedule::new(50)
+  require(s.render(100L) && s.next() == -1L, "no polling")
+  s.dirty = true
+  require(!s.render(101L) && s.next() == 120L, "frame budget")
+  s.apply(SetDeadline(7), 101L)
+  s.escape = 109L
+  require(s.next() == 108L && !s.tick(107L), "earliest timer")
+  require(s.tick(108L) && !s.tick(109L) && s.next() == 109L, "one shot")
+  s.escape = -1L
+  s.apply(SetDeadline(2), 110L)
+  s.apply(ClearDeadline, 111L)
+  require(s.render(120L) && s.next() == -1L, "clear")
+}
+
+test "inline cap and mouse coordinates share one viewport" {
+  let (height, offset) = viewport(Inline(6), 24)
+  require(height == 6 && offset == 18 && viewport(Inline(9), 3).0 == 3, "height")
+  require(decode(input::Event::Mouse(1, 2, 17, false), offset) is None, "outside")
+  require(decode(input::Event::Mouse(1, 2, 19, false), offset) is Some(Event::Mouse(1, 2, 1, false)), "inside")
+}
+
+test "retired handles refuse writes" {
+  let handle = WakeHandle::{fd: Mutex::new(-1)}
+  require(!handle.wake(), "closed handle")
+}
+
+test "stopped frames sleep but explicit deadlines and Esc stay live" {
+  let s = Schedule::new(60)
+  s.stopping = true
+  require(s.next() == -1L && !s.render(50L), "suspended dirty frame")
+  s.escape = 120L
+  s.apply(SetDeadline(30), 50L)
+  require(s.next() == 80L && s.tick(80L) && s.next() == 120L, "explicit timers")
+  s.stopping = false
+  require(s.render(130L), "resume")
+}
+
+test "init sees probed features and fallback colors" {
+  let p = input::Parser::new()
+  let first = capabilities(p, 2)
+  require(first.colors == 2 && first.bg_rgb is None, "no probe")
+  p.bg_rgb = 0x112233
+  p.colors = 3
+  p.sync = true
+  p.kitty = true
+  let caps = capabilities(p, 1)
+  require(caps.colors == 3 && caps.bg_rgb is Some((17, 34, 51)) && caps.sync && caps.kitty, "probe")
+}
+
+test "hardware cursor uses absolute one-based coordinates and hides outside the viewport" {
+  require(cursor_sequence(Some((2, 1)), 10, 4, 6) == "\x1b[8;3H\x1b[?25h", "inline")
+  require(cursor_sequence(None, 10, 4, 0) == "" && cursor_sequence(Some((10, 0)), 10, 4, 0) == "", "hidden")
+}

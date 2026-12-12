@@ -1,0 +1,117 @@
+import "input"
+
+pub enum Event {
+  Key(Int, Int, Int)
+  Mouse(Int, Int, Int, Bool)
+  Paste(Bytes)
+  Focus(Bool)
+  Resize(Int, Int)
+  Tick
+  Wake
+  Suspended
+  Resumed
+  EditorClosed(Bool)
+}
+
+pub enum Cmd {
+  Quit
+  SetCursor(Option[(Int, Int)])
+  SetMouse(Bool)
+  SetDeadline(Int)
+  ClearDeadline
+  OpenEditor(Array[String])
+  CopyClipboard(String)
+  Suspend
+  PrintLine(String)
+}
+
+pub enum ScreenMode { AltScreen; Inline(Int) }
+
+pub struct Capabilities {
+  pub colors : Int
+  pub bg_rgb : Option[(Int, Int, Int)]
+  pub kitty : Bool
+  pub sync : Bool
+}
+
+fn capabilities(parser : input::Parser, fallback : Int) -> Capabilities {
+  let bg = parser.bg_rgb
+  let bg_rgb = if bg < 0 { None } else { Some((bg >> 16, (bg >> 8) & 255, bg & 255)) }
+  Capabilities::{colors: if parser.colors > 0 { parser.colors } else { fallback }, bg_rgb, kitty: parser.kitty, sync: parser.sync}
+}
+
+pub struct Options {
+  pub mode : ScreenMode
+  pub mouse : Bool
+  pub bracketed_paste : Bool
+  pub fps : Int
+}
+
+pub fn Options::default() -> Options {
+  Options::{mode: AltScreen, mouse: false, bracketed_paste: true, fps: 60}
+}
+
+fn viewport(mode : ScreenMode, rows : Int) -> (Int, Int) {
+  match mode {
+    AltScreen => (rows, 0)
+    Inline(limit) => {
+      let height = if limit < 1 { 1 } else if limit < rows { limit } else { rows }
+      (height, rows - height)
+    }
+  }
+}
+
+fn decode(event : input::Event, offset : Int) -> Option[Event] {
+  match event {
+    input::Event::Key(key, mods, kind) => Some(Event::Key(key, mods, kind))
+    input::Event::Mouse(button, x, y, up) => {
+      if y < offset { None } else { Some(Event::Mouse(button, x, y - offset, up)) }
+    }
+    input::Event::Paste(bytes) => Some(Event::Paste(bytes))
+    input::Event::Focus(active) => Some(Event::Focus(active))
+  }
+}
+
+/// All times are monotonic milliseconds. A frame budget never creates idle ticks.
+struct Schedule {
+  budget : Int64
+  mut frame : Int64
+  mut dirty : Bool
+  mut stopping : Bool
+  mut deadline : Int64
+  mut escape : Int64
+}
+
+fn Schedule::new(fps : Int) -> Schedule {
+  let budget = if fps <= 0 { 0L } else { 1L + 999L / (fps as Int64) }
+  Schedule::{budget, frame: 0L, dirty: true, stopping: false, deadline: -1L, escape: -1L}
+}
+
+fn earlier(a : Int64, b : Int64) -> Int64 {
+  if a < 0L || (b >= 0L && b < a) { b } else { a }
+}
+
+fn Schedule::next(self : Schedule) -> Int64 {
+  earlier(earlier(self.deadline, self.escape), if self.dirty && !self.stopping { self.frame } else { -1L })
+}
+
+fn Schedule::render(self : Schedule, now : Int64) -> Bool {
+  if self.stopping || !self.dirty || now < self.frame { return false }
+  self.dirty = false
+  self.frame = now + self.budget
+  true
+}
+
+fn Schedule::tick(self : Schedule, now : Int64) -> Bool {
+  if self.deadline < 0L || self.deadline > now { return false }
+  self.deadline = -1L
+  true
+}
+
+fn Schedule::apply(self : Schedule, cmd : Cmd, now : Int64) -> Unit {
+  match cmd {
+    SetDeadline(ms) => self.deadline = now + (if ms < 0 { 0L } else { ms as Int64 })
+    ClearDeadline => self.deadline = -1L
+    _ => ()
+  }
+}

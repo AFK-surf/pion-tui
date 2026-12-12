@@ -1,0 +1,10 @@
+[package]
+name = "richtext"
+version = "0.1.0"
+
+[dependencies]
+widgets = { path = "../widgets" }
+cellbuf = { workspace = true }
+json = { workspace = true }
+utf16 = { workspace = true }
+diff = { workspace = true }

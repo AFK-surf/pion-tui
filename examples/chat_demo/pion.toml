@@ -1,0 +1,13 @@
+[package]
+name = "chat_demo"
+version = "0.1.0"
+
+[dependencies]
+app = { path = "../../packages/app" }
+input = { path = "../../packages/input" }
+widgets = { path = "../../packages/widgets" }
+richtext = { path = "../../packages/richtext" }
+cellbuf = { workspace = true }
+json = { workspace = true }
+cli = { workspace = true }
+fs = { std = true }

@@ -1,0 +1,11 @@
+[package]
+name = "widgets"
+version = "0.1.0"
+
+[dependencies]
+input = { path = "../input" }
+cellbuf = { workspace = true }
+unicode_width = { workspace = true }
+unicode_segment = { workspace = true }
+unicode_linebreak = { workspace = true }
+qrcode = { workspace = true }

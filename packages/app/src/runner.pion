@@ -1,0 +1,228 @@
+import "base64"
+import "cellbuf"
+import "input"
+import "proc"
+import "tty"
+import "widgets"
+
+/// Queue data first, then wake. One Wake may represent many notifications.
+pub struct WakeHandle {
+  fd : Mutex[Int]
+}
+
+pub fn WakeHandle::wake(self : WakeHandle) -> Bool {
+  self.fd.with_lock(fn(fd : Int) -> Bool { fd >= 0 && tty::wake(fd) })
+}
+
+struct Host {
+  mode : ScreenMode
+  screen : cellbuf::ScreenBuf
+  schedule : Schedule
+  parser : input::Parser
+  colors : Int
+  mut offset : Int
+  mut quit : Bool
+  deferred : Array[Cmd]
+  mut cursor : Option[(Int, Int)]
+  mut last_cursor : String
+  update : (Event) -> Array[Cmd]
+}
+
+fn Host::dispatch(self : Host, event : Event, commands : Array[Cmd]) -> Unit {
+  self.schedule.dirty = true
+  for cmd in (self.update)(event) { commands.push(cmd) }
+}
+
+fn Host::resize(self : Host, commands : Array[Cmd]) -> Unit {
+  let (cols, rows) = tty::size()
+  let (height, offset) = viewport(self.mode, rows)
+  self.offset = offset
+  if self.mode is Inline(_) { tty::inline_origin(offset) }
+  if cols != self.screen.cols || height != self.screen.rows {
+    self.screen.resize(cols, height)
+  } else {
+    self.screen.invalidate()
+  }
+  self.dispatch(Resize(cols, height), commands)
+}
+
+fn Host::reserve(self : Host) -> Bool {
+  if self.mode is AltScreen { return true }
+  tty::inline_origin(self.offset)
+  let reserve = StringBuilder::new()
+  for _ in 0..<self.screen.rows { reserve.write_string("\r\n") }
+  tty::write(reserve.to_string())
+}
+
+fn Host::scroll(self : Host, text : String) -> Bool {
+  if self.mode is AltScreen { return true }
+  let line = cellbuf::ScreenBuf::new(self.screen.cols, 1)
+  let bottom = self.offset + self.screen.rows
+  let advance = "\x1b[" + bottom.to_string() + ";1H\r\n"
+  self.screen.invalidate()
+  if !tty::write("\x1b[?25l") { return false }
+  for range in widgets::wrap(text, line.cols) {
+    let (start, end) = range
+    line.clear()
+    line.invalidate()
+    let _ = line.draw(0, 0, line.cols, widgets::slice(text, start, end), cellbuf::Style::plain())
+    if !tty::write(line.diff(false, self.colors, row_offset=self.offset) + advance) { return false }
+  }
+  true
+}
+
+fn cursor_sequence(cursor : Option[(Int, Int)], width : Int, height : Int, offset : Int) -> String {
+  match cursor {
+    Some((x, y)) if x >= 0 && y >= 0 && x < width && y < height =>
+    "\x1b[" + (offset + y + 1).to_string() + ";" + (x + 1).to_string() + "H\x1b[?25h"
+    _ => ""
+  }
+}
+
+fn Host::paint(self : Host, view : (cellbuf::ScreenBuf) -> Unit) -> Bool {
+  self.screen.clear()
+  view(self.screen)
+  let bytes = match self.mode {
+    AltScreen => self.screen.diff(self.parser.sync, self.colors)
+    Inline(_) => self.screen.diff(self.parser.sync, self.colors, row_offset=self.offset)
+  }
+  let cursor = cursor_sequence(self.cursor, self.screen.cols, self.screen.rows, self.offset)
+  if bytes == "" && cursor == self.last_cursor { return true }
+  self.last_cursor = cursor
+  tty::write("\x1b[?25l" + bytes + cursor)
+}
+
+fn Host::pause(self : Host, commands : Array[Cmd]) -> Unit {
+  if !self.schedule.stopping {
+    self.schedule.stopping = true
+    self.dispatch(Suspended, commands)
+  }
+}
+
+fn Host::execute(self : Host, w : World, commands : Array[Cmd]) -> Bool {
+  let mut i = 0
+  while i < commands.length() {
+    if tty::suspended() { self.pause(commands) }
+    let cmd = commands[i]
+    i = i + 1
+    match cmd {
+      Quit => { self.quit = true; return true }
+      SetDeadline(_) | ClearDeadline => self.schedule.apply(cmd, tty::now_ms())
+      SetCursor(cursor) => self.cursor = cursor
+      PrintLine(_) | CopyClipboard(_) | SetMouse(_) | OpenEditor(_) if self.schedule.stopping => self.deferred.push(cmd)
+      SetMouse(enabled) => { if !tty::set_mouse(enabled) { return false } }
+      CopyClipboard(text) => {
+        if !tty::write("\x1b]52;c;" + base64::encode(text.to_bytes()) + "\x1b\\") { return false }
+      }
+      PrintLine(text) => { if !self.scroll(text) { return false } }
+      Suspend => {
+        if tty::suspend() { self.pause(commands) }
+      }
+      OpenEditor(argv) => {
+        self.dispatch(Suspended, commands)
+        if !tty::leave() { return false }
+        let ok = argv.length() > 0 && (proc::exec_inherit(w, argv, proc::spawn_options()) is Ok(proc::ExitStatus::Exited(0)))
+        if !tty::reenter() { return false }
+        self.dispatch(Resumed, commands)
+        self.resize(commands)
+        if !self.reserve() { return false }
+        self.dispatch(EditorClosed(ok), commands)
+      }
+    }
+  }
+  commands.clear()
+  true
+}
+
+fn Host::receive(self : Host, events : Array[input::Event], commands : Array[Cmd]) -> Unit {
+  for event in events {
+    match decode(event, self.offset) {
+      Some(e) => self.dispatch(e, commands)
+      None => ()
+    }
+  }
+  events.clear()
+  self.schedule.escape = if self.parser.has_pending_esc() { tty::now_ms() + 30L } else { -1L }
+}
+
+fn Host::pump(self : Host, w : World, events : Array[input::Event], commands : Array[Cmd], view : (cellbuf::ScreenBuf) -> Unit) -> Bool {
+  let s = self.schedule
+  self.dispatch(Resize(self.screen.cols, self.screen.rows), commands)
+  self.receive(events, commands)
+  while true {
+    if !self.execute(w, commands) { return false }
+    if self.quit { return true }
+    if tty::suspended() { self.pause(commands) }
+    if commands.length() > 0 { continue }
+    if s.render(tty::now_ms()) && !self.paint(view) { return false }
+    let ready = tty::wait(s.next())
+    if ready < 0 { return false }
+    if (ready & tty::RESUMED) != 0 {
+      self.pause(commands)
+      s.stopping = false
+      for cmd in self.deferred { commands.push(cmd) }
+      self.deferred.clear()
+      self.dispatch(Resumed, commands)
+      self.resize(commands)
+      if !self.reserve() { return false }
+    } else if (ready & tty::RESIZE) != 0 { self.resize(commands) }
+    if tty::suspended() { self.pause(commands) }
+    if (ready & tty::INPUT) != 0 {
+      match tty::read() {
+        Some(bytes) => self.parser.feed(bytes, events)
+        None => { return false }
+      }
+      self.receive(events, commands)
+    }
+    if (ready & tty::CORE) != 0 { self.dispatch(Wake, commands) }
+    let now = tty::now_ms()
+    if s.escape >= 0L && now >= s.escape { self.receive(self.parser.flush_esc(), commands) }
+    if s.tick(now) { self.dispatch(Tick, commands) }
+  }
+  true
+}
+
+fn start(w : World, options : Options, handle : WakeHandle, init : (WakeHandle, Capabilities) -> Array[Cmd], update : (Event) -> Array[Cmd], view : (cellbuf::ScreenBuf) -> Unit) -> Bool {
+  let parser = input::Parser::new()
+  let events = []
+  if !tty::write(parser.probe(true)) { return false }
+  let end = tty::now_ms() + 180L
+  while !parser.da1 && tty::now_ms() < end {
+    let ready = tty::wait(end)
+    if ready < 0 { return false }
+    if (ready & tty::INPUT) != 0 {
+      match tty::read() {
+        Some(bytes) => parser.feed(bytes, events)
+        None => { return false }
+      }
+    }
+  }
+  parser.finish_probe()
+  if !tty::set_mouse(options.mouse) { return false }
+  tty::bracketed_paste(options.bracketed_paste)
+  let (cols, rows) = tty::size()
+  let (height, offset) = viewport(options.mode, rows)
+  match options.mode {
+    AltScreen => { if !tty::activate(parser.kitty, parser.enable_grapheme) { return false } }
+    Inline(_) => {
+      if !tty::activate_inline(parser.kitty, parser.enable_grapheme) { return false }
+    }
+  }
+  let caps = capabilities(parser, tty::color_hint())
+  let host = Host::{mode: options.mode, screen: cellbuf::ScreenBuf::new(cols, height), schedule: Schedule::new(options.fps), parser, colors: caps.colors, offset, quit: false, deferred: [], cursor: None, last_cursor: "", update}
+  if !host.reserve() { return false }
+  let commands = []
+  for cmd in init(handle, caps) { commands.push(cmd) }
+  host.pump(w, events, commands, view)
+}
+
+/// The callbacks may share a local model. Only the handle crosses threads.
+pub fn run(w : World, options : Options, init : (WakeHandle, Capabilities) -> Array[Cmd], update : (Event) -> Array[Cmd], view : (cellbuf::ScreenBuf) -> Unit) -> Bool {
+  if !tty::open() { return false }
+  let handle = WakeHandle::{fd: Mutex::new(tty::core_wake_fd())}
+  let ok = start(w, options, handle, init, update, view)
+  // Serialize close with the last write, even if a worker outlives run().
+  handle.fd.set(-1)
+  tty::restore()
+  ok
+}
