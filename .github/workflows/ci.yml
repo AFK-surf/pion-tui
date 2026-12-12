@@ -1,0 +1,59 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      PION_CACHE_DIR: ${{ github.workspace }}/../pion-cache
+    steps:
+      - name: Start clock
+        run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read toolchain pin
+        run: |
+          grep -Ex '[0-9a-f]{40}' TOOLCHAIN
+          echo "PION_REV=$(cat TOOLCHAIN)" >> "$GITHUB_ENV"
+          echo "$HOME/.pion/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache@v4
+        id: toolchain
+        with:
+          path: ~/.pion
+          key: pion-linux-${{ runner.arch }}-${{ env.PION_REV }}
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.PION_CACHE_DIR }}
+          key: cas-linux-${{ runner.arch }}-${{ env.PION_REV }}-${{ hashFiles('pion.lock', '**/pion.toml') }}-${{ hashFiles('**/*.pion', '**/*.c') }}
+          restore-keys: |
+            cas-linux-${{ runner.arch }}-${{ env.PION_REV }}-
+      - name: Install pinned Pion
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: |
+          git init -q "$RUNNER_TEMP/pion"
+          git -C "$RUNNER_TEMP/pion" fetch --depth=1 https://github.com/AFK-surf/pion.git "$PION_REV"
+          git -C "$RUNNER_TEMP/pion" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/pion" rev-parse HEAD)" = "$PION_REV"
+          sh "$RUNNER_TEMP/pion/scripts/install.sh" --prefix "$HOME/.pion"
+      - name: Check packages, native terminal and PTY demo
+        run: sh scripts/check.sh
+      - name: Report duration
+        if: always()
+        run: |
+          elapsed=$(( $(date +%s) - JOB_START_EPOCH ))
+          echo "Elapsed ${elapsed}s"
+          if [ "$elapsed" -gt 60 ]; then
+            echo "::warning title=CI duration > 60s::${elapsed}s"
+          fi

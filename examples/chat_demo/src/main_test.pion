@@ -1,0 +1,16 @@
+import "cellbuf"
+
+test "chat reuses the screen and renders a stable frame" {
+  let model = chat()
+  let screen = cellbuf::ScreenBuf::new(64, 16)
+  model.draw(screen)
+  if !screen.diff(false, 3).contains("Guide") { panic("missing message") }
+  screen.clear()
+  model.draw(screen)
+  if screen.diff(false, 3) != "" { panic("unexpected repaint") }
+  model.expanded = true
+  screen.clear()
+  model.draw(screen)
+  let frame = screen.diff(false, 3)
+  if frame.contains("\x1b[2J") || !frame.contains("No network") { panic("expected incremental paint") }
+}

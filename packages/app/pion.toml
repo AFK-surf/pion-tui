@@ -1,0 +1,11 @@
+[package]
+name = "app"
+version = "0.1.0"
+
+[dependencies]
+input = { path = "../input" }
+tty = { path = "../tty" }
+cellbuf = { workspace = true }
+base64 = { workspace = true }
+proc = { std = true }
+widgets = { path = "../widgets" }

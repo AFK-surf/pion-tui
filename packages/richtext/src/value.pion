@@ -1,0 +1,21 @@
+import "json"
+
+pub fn field(value : json::Json, name : String) -> json::Json {
+  value.get(name).unwrap_or(json::Json::Null)
+}
+
+pub fn string(value : json::Json) -> String { value.as_str().unwrap_or("") }
+
+pub fn items(value : json::Json) -> Array[json::Json] {
+  match value { json::Json::Array(parts) => parts; _ => [] }
+}
+
+pub fn number(value : json::Json, fallback : Int64) -> Int64 {
+  match value {
+    json::Json::Int(n) if n >= -9007199254740991L && n <= 9007199254740991L => n
+    json::Json::Float(n) if n >= -9007199254740991.0 && n <= 9007199254740991.0 && n.floor() == n => n.to_int64()
+    _ => fallback
+  }
+}
+
+pub fn flag(value : json::Json) -> Bool { value.as_bool().unwrap_or(false) }
