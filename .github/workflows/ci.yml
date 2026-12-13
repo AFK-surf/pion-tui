@@ -11,9 +11,12 @@ concurrency:
 permissions:
   contents: read
 
+# Both jobs run the same steps. The prebuilt toolchain comes first; on a miss
+# the pinned source is installed into ~/.pion, which only main pushes cache.
+# Pull requests restore caches and never save them.
 jobs:
   linux:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 3
     env:
       PION_CACHE_DIR: ${{ github.workspace }}/../pion-cache
@@ -27,28 +30,134 @@ jobs:
         run: |
           grep -Ex '[0-9a-f]{40}' TOOLCHAIN
           echo "PION_REV=$(cat TOOLCHAIN)" >> "$GITHUB_ENV"
-          echo "$HOME/.pion/bin" >> "$GITHUB_PATH"
-      - uses: actions/cache@v4
+          { echo "PION_TOOLCHAIN_SHA256<<EOF"; cat TOOLCHAIN.sha256; echo EOF; } >> "$GITHUB_ENV"
+      - name: Fetch prebuilt Pion
+        id: pion
+        uses: AFK-surf/pion/.github/actions/setup-pion@1794497e527d46f0caf541b466a480659815c533
+        with:
+          mode: fetch
+          pion-rev: ${{ env.PION_REV }}
+          toolchain-sha256: ${{ env.PION_TOOLCHAIN_SHA256 }}
+      - uses: actions/cache/restore@v4
         id: toolchain
+        if: steps.pion.outputs.toolchain-hit != 'true'
         with:
           path: ~/.pion
           key: pion-linux-${{ runner.arch }}-${{ env.PION_REV }}
-      - uses: actions/cache@v4
-        with:
-          path: ${{ env.PION_CACHE_DIR }}
-          key: cas-linux-${{ runner.arch }}-${{ env.PION_REV }}-${{ hashFiles('pion.lock', '**/pion.toml') }}-${{ hashFiles('**/*.pion', '**/*.c') }}
-          restore-keys: |
-            cas-linux-${{ runner.arch }}-${{ env.PION_REV }}-
       - name: Install pinned Pion
-        if: steps.toolchain.outputs.cache-hit != 'true'
+        if: steps.pion.outputs.toolchain-hit != 'true' && steps.toolchain.outputs.cache-hit != 'true'
         run: |
           git init -q "$RUNNER_TEMP/pion"
           git -C "$RUNNER_TEMP/pion" fetch --depth=1 https://github.com/AFK-surf/pion.git "$PION_REV"
           git -C "$RUNNER_TEMP/pion" checkout --detach FETCH_HEAD
           test "$(git -C "$RUNNER_TEMP/pion" rev-parse HEAD)" = "$PION_REV"
           sh "$RUNNER_TEMP/pion/scripts/install.sh" --prefix "$HOME/.pion"
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push' && steps.pion.outputs.toolchain-hit != 'true' && steps.toolchain.outputs.cache-hit != 'true'
+        with:
+          path: ~/.pion
+          key: pion-linux-${{ runner.arch }}-${{ env.PION_REV }}
+      - name: Use installed Pion
+        if: steps.pion.outputs.toolchain-hit != 'true'
+        run: echo "$HOME/.pion/bin" >> "$GITHUB_PATH"
+      - name: Show toolchain
+        env:
+          HIT: ${{ steps.pion.outputs.toolchain-hit }}
+          MISS: ${{ steps.pion.outputs.miss-reason }}
+        run: |
+          echo "Prebuilt toolchain hit: ${HIT:-false} ${MISS}"
+          command -v pionc
+          pionc --version
+      - uses: actions/cache/restore@v4
+        id: cas
+        with:
+          path: ${{ env.PION_CACHE_DIR }}
+          key: cas-linux-${{ runner.arch }}-${{ env.PION_REV }}-${{ hashFiles('pion.lock', '**/pion.toml') }}-${{ hashFiles('**/*.pion', '**/*.c') }}
+          restore-keys: |
+            cas-linux-${{ runner.arch }}-${{ env.PION_REV }}-
       - name: Check packages, native terminal and PTY demo
         run: sh scripts/check.sh
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push' && steps.cas.outputs.cache-hit != 'true'
+        with:
+          path: ${{ env.PION_CACHE_DIR }}
+          key: ${{ steps.cas.outputs.cache-primary-key }}
+      - name: Report duration
+        if: always()
+        run: |
+          elapsed=$(( $(date +%s) - JOB_START_EPOCH ))
+          echo "Elapsed ${elapsed}s"
+          if [ "$elapsed" -gt 60 ]; then
+            echo "::warning title=CI duration > 60s::${elapsed}s"
+          fi
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 3
+    env:
+      PION_CACHE_DIR: ${{ github.workspace }}/../pion-cache
+    steps:
+      - name: Start clock
+        run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read toolchain pin
+        run: |
+          grep -Ex '[0-9a-f]{40}' TOOLCHAIN
+          echo "PION_REV=$(cat TOOLCHAIN)" >> "$GITHUB_ENV"
+          { echo "PION_TOOLCHAIN_SHA256<<EOF"; cat TOOLCHAIN.sha256; echo EOF; } >> "$GITHUB_ENV"
+      - name: Fetch prebuilt Pion
+        id: pion
+        uses: AFK-surf/pion/.github/actions/setup-pion@1794497e527d46f0caf541b466a480659815c533
+        with:
+          mode: fetch
+          pion-rev: ${{ env.PION_REV }}
+          toolchain-sha256: ${{ env.PION_TOOLCHAIN_SHA256 }}
+      - uses: actions/cache/restore@v4
+        id: toolchain
+        if: steps.pion.outputs.toolchain-hit != 'true'
+        with:
+          path: ~/.pion
+          key: pion-macos-${{ runner.arch }}-${{ env.PION_REV }}
+      - name: Install pinned Pion
+        if: steps.pion.outputs.toolchain-hit != 'true' && steps.toolchain.outputs.cache-hit != 'true'
+        run: |
+          git init -q "$RUNNER_TEMP/pion"
+          git -C "$RUNNER_TEMP/pion" fetch --depth=1 https://github.com/AFK-surf/pion.git "$PION_REV"
+          git -C "$RUNNER_TEMP/pion" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/pion" rev-parse HEAD)" = "$PION_REV"
+          sh "$RUNNER_TEMP/pion/scripts/install.sh" --prefix "$HOME/.pion"
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push' && steps.pion.outputs.toolchain-hit != 'true' && steps.toolchain.outputs.cache-hit != 'true'
+        with:
+          path: ~/.pion
+          key: pion-macos-${{ runner.arch }}-${{ env.PION_REV }}
+      - name: Use installed Pion
+        if: steps.pion.outputs.toolchain-hit != 'true'
+        run: echo "$HOME/.pion/bin" >> "$GITHUB_PATH"
+      - name: Show toolchain
+        env:
+          HIT: ${{ steps.pion.outputs.toolchain-hit }}
+          MISS: ${{ steps.pion.outputs.miss-reason }}
+        run: |
+          echo "Prebuilt toolchain hit: ${HIT:-false} ${MISS}"
+          command -v pionc
+          pionc --version
+      - uses: actions/cache/restore@v4
+        id: cas
+        with:
+          path: ${{ env.PION_CACHE_DIR }}
+          key: cas-macos-${{ runner.arch }}-${{ env.PION_REV }}-${{ hashFiles('pion.lock', '**/pion.toml') }}-${{ hashFiles('**/*.pion', '**/*.c') }}
+          restore-keys: |
+            cas-macos-${{ runner.arch }}-${{ env.PION_REV }}-
+      - name: Check packages, native terminal and PTY demo
+        run: sh scripts/check.sh
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push' && steps.cas.outputs.cache-hit != 'true'
+        with:
+          path: ${{ env.PION_CACHE_DIR }}
+          key: ${{ steps.cas.outputs.cache-primary-key }}
       - name: Report duration
         if: always()
         run: |

@@ -25,6 +25,9 @@ def controlling_terminal():
 def check(tmp, inline):
     master, slave = pty.openpty()
     before = termios.tcgetattr(slave)
+    # The master reports the slave's line discipline state. It stays valid
+    # after the session leader exits, when XNU revokes the slave descriptor.
+    assert termios.tcgetattr(master) == before
     editor = tmp / "edit"
     editor.write_text("#!/bin/sh\nset -eu\nstty -a | grep -Eq '(^|[ ;])icanon([ ;]|$)'\n"
                       "printf 'editor ready\\n'\nread -r answer\n"
@@ -127,7 +130,9 @@ def check(tmp, inline):
         read_until(b"\x1b[?25h", tail)
         assert child.wait(timeout=3) == 0
         assert (b"\x1b[?1049l" in data[end:]) != inline
-        assert termios.tcgetattr(slave) == before
+        assert termios.tcgetattr(master) == before
+        if sys.platform != "darwin":
+            assert termios.tcgetattr(slave) == before
         if inline:
             assert "Reply: Local stream complete." in snapshot("--vt100", len(data))
             assert snapshot("--cells", len(data))
