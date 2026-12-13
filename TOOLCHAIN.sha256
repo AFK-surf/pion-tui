@@ -1,0 +1,4 @@
+# SHA-256 of the AFK-surf/pion prebuilt toolchain archives for the commit in
+# TOOLCHAIN (setup-pion-ci.py status --rev <sha>). Bump with TOOLCHAIN.
+darwin-arm64 de93632bfc2a120c7818ae7ec8babd8a65bb6a7c54dfc7318af2b02cb2f3da81
+linux-x86_64 1d83097503ebd45f194ff0f8caabe94b659c660cf35380651a0595a854f60f8e
