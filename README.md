@@ -1,8 +1,8 @@
 # pion-tui
 
-Build interactive terminal applications in Pion on Linux and macOS. One foreground
+Build interactive terminal applications in Pion on Linux, macOS and Windows. One foreground
 loop reads input, handles worker notifications and draws into a reusable cell
-buffer. The UI code is Pion. A small C adapter owns POSIX terminal operations.
+buffer. The UI code is Pion. Native adapters handle POSIX terminals and Win32 consoles with VT processing.
 The workspace uses the Pion standard library and
 [pion-packages](https://github.com/AFK-surf/pion-packages).
 
@@ -42,7 +42,7 @@ mouse reporting off so the terminal can scroll.
 | Package | Responsibility |
 | --- | --- |
 | [app](packages/app/src) | Event loop, commands, viewport, frame budget and worker wake handle |
-| [tty](packages/tty) | Raw mode, controlling terminal, signals, resize pipe, wake pipe and restoration |
+| [tty](packages/tty) | Raw mode, controlling terminal, resize events, worker notifications and restoration |
 | [input](packages/input/src) | Streaming key, mouse, focus and paste decoder, capability probes and Esc disambiguation |
 | [widgets](packages/widgets/src) | Composer, completion, text input, virtual lists, controls, layout and themes |
 | [richtext](packages/richtext/src) | Structured Markdown, code spans, patch lines and revision-aware history cache |
@@ -121,9 +121,9 @@ pub fn main(w : World) -> Int {
   bracketed paste defaults on.
 - `OpenEditor(argv)` runs an executable with inherited stdio and no shell.
   The caller owns the draft file. The loop restores terminal modes for the
-  child, keeps the wake pipe open and delivers `Resumed`, `Resize` and
+  child, keeps worker notifications active and delivers `Resumed`, `Resize` and
   `EditorClosed(success)` on return. `CopyClipboard(text)` requires terminal
-  support for OSC 52. `Suspend` yields to job control when a supervising
+  support for OSC 52. `Suspend` yields to POSIX job control when a supervising
   shell is present. The background loop handles worker notifications and
   explicit timers, deferring terminal output until foreground resume.
   `Quit` ends the loop.
@@ -139,7 +139,13 @@ ranges. Pass `json::Json::Null` to wrap plain text.
 
 ## Verify
 
-Run `sh scripts/check.sh` with Python 3 and a C compiler with ASan and UBSan.
+On Windows, run the app in Windows Terminal or a ConPTY session. The
+runner uses a manual-reset event for worker notifications. Pass the borrowed
+wake token to `tty::wake` only while the loop is open. External file
+descriptors and job-control suspension are POSIX-only. Windows CI tests
+console modes, UTF-16 input, resize and wake events in a private console.
+
+On Linux and macOS, run `sh scripts/check.sh` with Python 3 and a C compiler with ASan and UBSan.
 It checks formatting, locked dependencies, release tests, an external
 consumer of the README example and repository hygiene. The POSIX suite checks termios and reset sequences across exit,
 signals and job control. A real PTY drives the demo and replays its output

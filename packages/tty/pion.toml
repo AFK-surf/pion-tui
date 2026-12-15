@@ -7,3 +7,6 @@ c_sources = ["native/tty_posix.c"]
 
 [link.macos]
 c_sources = ["native/tty_posix.c"]
+
+[link.windows]
+c_sources = ["native/tty_windows.c"]

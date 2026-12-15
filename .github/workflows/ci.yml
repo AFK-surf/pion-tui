@@ -11,7 +11,7 @@ concurrency:
 permissions:
   contents: read
 
-# Both jobs run the same steps. The prebuilt toolchain comes first; on a miss
+# Linux and macOS run the same steps. The prebuilt toolchain comes first; on a miss
 # the pinned source is installed into ~/.pion, which only main pushes cache.
 # Pull requests restore caches and never save them.
 jobs:
@@ -166,3 +166,47 @@ jobs:
           if [ "$elapsed" -gt 60 ]; then
             echo "::warning title=CI duration > 60s::${elapsed}s"
           fi
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash
+    env:
+      CC: gcc
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        with:
+          msystem: UCRT64
+          release: false
+          update: false
+          cache: false
+          install: mingw-w64-ucrt-x86_64-gcc
+      - shell: msys2 {0}
+        run: cygpath -w "$MINGW_PREFIX/bin" >> "$GITHUB_PATH"
+      - name: Read toolchain pin
+        run: |
+          echo "PION_REV=$(tr -d '[:space:]' < TOOLCHAIN)" >> "$GITHUB_ENV"
+          { echo "PION_TOOLCHAIN_SHA256<<EOF"; tr -d '\r' < TOOLCHAIN.sha256; echo EOF; } >> "$GITHUB_ENV"
+      - name: Fetch prebuilt Pion
+        id: pion
+        uses: AFK-surf/pion/.github/actions/setup-pion@1794497e527d46f0caf541b466a480659815c533
+        with:
+          mode: fetch
+          pion-rev: ${{ env.PION_REV }}
+          toolchain-sha256: ${{ env.PION_TOOLCHAIN_SHA256 }}
+          self-test: version
+          add-to-path: "true"
+      - name: Check packages and native console
+        run: |
+          test '${{ steps.pion.outputs.toolchain-hit }}' = true
+          pionc fmt --check
+          python scripts/check-public.py
+          pionc check --locked
+          pionc test --release --locked
+          gcc -std=c11 -Wall -Wextra -Werror packages/tty/native/tty_windows_test.c -o tty-test.exe
+          ./tty-test.exe
