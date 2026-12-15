@@ -41,12 +41,12 @@ pub fn now_ms() -> Int64 { tui_tty_now() }
 /// Wait until an absolute monotonic deadline. Pass -1 to block indefinitely.
 pub fn wait(deadline_ms : Int64) -> Int { tui_tty_wait(deadline_ms) }
 
-/// Wait on tty, resize, a wake fd (or -1 for built-in), and an optional auxiliary fd.
+/// Wait on tty, resize and wake events. External core and auxiliary fds are POSIX-only.
 pub fn wait_fds(deadline_ms : Int64, core_fd : Int, aux_fd : Int) -> Int {
   tui_tty_wait_fds(deadline_ms, core_fd, aux_fd)
 }
 
-/// The owner must stop using this borrowed descriptor before restore. EAGAIN means a wake is pending.
+/// Stop using this borrowed wake token before restore. On Windows it is not a file descriptor.
 pub fn core_wake_fd() -> Int { tui_tty_core_wake_fd() }
 
 /// None means the terminal closed or a read failed. A transient read returns empty bytes.
@@ -81,12 +81,12 @@ extern "C" fn tui_tty_paste(enabled : Int) -> Unit
 extern "C" fn tui_tty_leave() -> Int
 extern "C" fn tui_tty_reenter() -> Int
 
-/// Notify the event loop via its borrowed nonblocking pipe.
+/// Notify the event loop via its borrowed wake token.
 pub fn wake(fd : Int) -> Bool { tui_tty_wake(fd) == 0 }
 
 /// Select before activation. Reapplied on resume.
 pub fn bracketed_paste(enabled : Bool) -> Unit { tui_tty_paste(if enabled { 1 } else { 0 }) }
 
-/// Give the terminal to an inherited-stdio child without closing the wake pipe.
+/// Give the terminal to an inherited-stdio child while keeping wake notifications active.
 pub fn leave() -> Bool { tui_tty_leave() == 0 }
 pub fn reenter() -> Bool { tui_tty_reenter() == 0 }

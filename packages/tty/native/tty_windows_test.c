@@ -1,0 +1,129 @@
+// Use a private console so tests never change the invoking terminal.
+#include "tty_windows.c"
+
+static void check_value(const char *what, int line, long long got, long long expected) {
+    if (got == expected) return;
+    fprintf(stderr, "line %d: %s got=%lld expected=%lld error=%lu\n",
+            line, what, got, expected, (unsigned long)GetLastError());
+    exit(1);
+}
+#define CHECK(expr, expected) check_value(#expr, __LINE__, (expr), (expected))
+
+static void hex(const char *label, const unsigned char *data, int n) {
+    fprintf(stderr, "%s=%d bytes:", label, n);
+    for (int i = 0; i < n && i < 32; ++i) fprintf(stderr, " %02x", (unsigned)data[i]);
+    fputc('\n', stderr);
+}
+
+static void check_read(const char *name, const char *expected, int size) {
+    int n = tui_tty_read();
+    fprintf(stderr, "%s: ", name);
+    hex("got", tui_tty_read_buffer(), n);
+    hex("expected", (const unsigned char *)expected, size);
+    CHECK(n, size);
+    CHECK(memcmp(tui_tty_read_buffer(), expected, (size_t)size), 0);
+}
+
+static void inject(WORD type, WCHAR unit, WORD repeat) {
+    INPUT_RECORD record = {0};
+    record.EventType = type;
+    if (type == KEY_EVENT) {
+        record.Event.KeyEvent.bKeyDown = TRUE;
+        record.Event.KeyEvent.uChar.UnicodeChar = unit;
+        record.Event.KeyEvent.wRepeatCount = repeat;
+    }
+    DWORD n;
+    CHECK(WriteConsoleInputW(con_in, &record, 1, &n), TRUE);
+    CHECK(n, 1);
+}
+
+static void trace_queue(void) {
+    INPUT_RECORD records[16];
+    DWORD n;
+    CHECK(PeekConsoleInputW(con_in, records, 16, &n), TRUE);
+    for (DWORD i = 0; i < n; ++i) {
+        fprintf(stderr, "record type=%u", (unsigned)records[i].EventType);
+        if (records[i].EventType == KEY_EVENT) {
+            KEY_EVENT_RECORD *key = &records[i].Event.KeyEvent;
+            fprintf(stderr, " down=%d unit=%04x repeat=%u", (int)key->bKeyDown,
+                    (unsigned)key->uChar.UnicodeChar, (unsigned)key->wRepeatCount);
+        }
+        fputc('\n', stderr);
+    }
+}
+
+int main(void) {
+    static const char text[] = "\xf0\x9f\x98\x80\xe4\xb8\xad\xe4\xb8\xad";
+    FreeConsole();
+    CHECK(AllocConsole(), TRUE);
+    CHECK(tui_tty_wake(-1), -1);
+    CHECK(tui_tty_core_wake_fd(), -1);
+    CHECK(tui_tty_open(), 0);
+    CHECK(tui_tty_open(), -1);
+    CHECK(tui_tty_size() != 0, 1);
+    CHECK(tui_tty_activate(1, 1), 0);
+    CHECK(tui_tty_leave(), 0);
+    CHECK(tui_tty_leave(), -1);
+    DWORD mode;
+    CHECK(GetConsoleMode(con_in, &mode), TRUE);
+    CHECK(mode, saved_in);
+    CHECK(GetConsoleMode(con_out, &mode), TRUE);
+    CHECK(mode, saved_out);
+    CHECK(GetConsoleCP(), saved_in_cp);
+    CHECK(GetConsoleOutputCP(), saved_out_cp);
+    CHECK(tui_tty_reenter(), 0);
+    CHECK(tui_tty_reenter(), -1);
+    CHECK(FlushConsoleInputBuffer(con_in), TRUE);
+    CHECK(tui_tty_wake(-1), -1);
+    CHECK(tui_tty_wake(tui_tty_core_wake_fd()), 0);
+    CHECK(tui_tty_wait(tui_tty_now() + 500) & EV_CORE, EV_CORE);
+
+    // Exercise the decoder independently of the console host's VT translation.
+    CHECK(append_key(0xd83d, 1), 0);
+    CHECK(end, 0);
+    CHECK(append_key(0xde00, 1), 0);
+    CHECK(append_key(0x4e2d, 2), 0);
+    check_read("decoder", text, 10);
+
+    // In VT mode Conhost can turn a key record into a string before it
+    // enters the queue. Send two characters as two actual keystrokes.
+    inject(KEY_EVENT, 0xd83d, 1);
+    trace_queue();
+    CHECK(tui_tty_read(), 0);
+    inject(KEY_EVENT, 0xde00, 1);
+    inject(KEY_EVENT, 0x4e2d, 1);
+    inject(KEY_EVENT, 0x4e2d, 1);
+    inject(WINDOW_BUFFER_SIZE_EVENT, 0, 0);
+    trace_queue();
+    CHECK(tui_tty_wait(tui_tty_now() + 500), EV_RESIZE | EV_INPUT);
+    check_read("VT input", text, 10);
+
+    // Preserve the original INPUT_RECORD fields for repeat and focus tests.
+    CHECK(SetConsoleMode(con_in, raw_in & ~ENABLE_VIRTUAL_TERMINAL_INPUT), TRUE);
+    inject(FOCUS_EVENT, 0, 0);
+    inject(KEY_EVENT, 0xd83d, 1);
+    CHECK(tui_tty_read(), 0);
+    inject(KEY_EVENT, 0xde00, 1);
+    inject(KEY_EVENT, 0x4e2d, 2);
+    trace_queue();
+    check_read("console records", text, 10);
+    inject(KEY_EVENT, 'x', 4100);
+    CHECK(tui_tty_read(), 4096);
+    CHECK(tui_tty_wake(1), 0);
+    CHECK(tui_tty_wait(tui_tty_now() + 500), EV_INPUT | EV_CORE);
+    check_read("remaining input", "xxxx", 4);
+    CHECK(tui_tty_read(), 0);
+    CHECK(tui_tty_wait(tui_tty_now()), 0);
+    CHECK(SetConsoleMode(con_in, raw_in), TRUE);
+    tui_tty_restore();
+    tui_tty_restore();
+    CHECK(tui_tty_core_wake_fd(), -1);
+    CHECK(tui_tty_wake(1), -1);
+    CHECK(tui_tty_open(), 0);
+    CHECK(tui_tty_activate_mode(0, 0, 1), 0);
+    tui_tty_inline_origin(4);
+    CHECK(tui_tty_leave(), 0);
+    CHECK(tui_tty_reenter(), 0);
+    tui_tty_restore();
+    return 0;
+}
