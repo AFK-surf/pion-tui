@@ -3,6 +3,12 @@ import "input"
 
 fn require(ok : Bool, message : String) -> Unit { if !ok { panic(message) } }
 
+fn row_text(screen : cellbuf::ScreenBuf, y : Int) -> String {
+  let out = StringBuilder::new()
+  for x in 0..<screen.cols { out.write_string(screen.cell(x, y).glyph) }
+  out.to_string()
+}
+
 test "layout follows terminal width and the active pane" {
   let state = LayoutState::new()
   let wide = state.layout(160, 48)
@@ -121,4 +127,66 @@ test "hardware cursor measures graphemes and tracks the visible editor window" {
   for _ in 0..<64 { let _ = c.handle(input::Event::Key(122, input::MOD_CTRL, input::KIND_PRESS), 12) }
   for _ in 0..<64 { let _ = c.handle(input::Event::Key(121, input::MOD_CTRL, input::KIND_PRESS), 12) }
   require(c.undo.length() == 64 && c.redo.length() == 0, "bounded after replay")
+}
+
+test "virtual list hint uses the default or a custom label and hides at zero" {
+  let theme = Theme::dark()
+  let area = cellbuf::Rect::new(0, 0, 40, 5)
+  let scroll = VirtualList::new()
+  let quiet = cellbuf::ScreenBuf::new(40, 5)
+  scroll.hint(quiet, area, theme)
+  require(quiet.cell(1, 4).style.bg != theme.selection_bg, "no hint without unseen items")
+  scroll.update(40, 12, 40)
+  scroll.scroll(-5, 40, 12)
+  scroll.update(47, 12, 2)
+  let plain = cellbuf::ScreenBuf::new(40, 5)
+  scroll.hint(plain, area, theme)
+  require(row_text(plain, 4).contains("↓ 2 条新消息 (G)"), "default label")
+  let labels = ["↓ 2 new messages (G)", "↓ 新着 2 件 (G)", "↓ 新消息 2 条 (G)"]
+  for label in labels {
+    let screen = cellbuf::ScreenBuf::new(40, 5)
+    scroll.hint(screen, area, theme, text=label)
+    require(row_text(screen, 4).contains(label), "custom label")
+  }
+  scroll.tail(47, 12)
+  let after = cellbuf::ScreenBuf::new(40, 5)
+  scroll.hint(after, area, theme, text="custom")
+  require(after.cell(1, 4).style.bg != theme.selection_bg, "custom label hidden at zero")
+}
+
+test "composer paste label is localized, byte exact, kept by reset and safe" {
+  let c = Composer::new()
+  c.set_paste_label(fn(id, lines) { "[已粘贴 #" + id.to_string() + " · " + lines.to_string() + " 行]" })
+  c.paste("a\n中\nc\nd\ne\nf", fold=true)
+  let capsule = "[已粘贴 #1 · 6 行]"
+  let (shown, cursor) = c.display()
+  require(shown == capsule, "custom capsule")
+  require(cursor == capsule.length(), "cursor after capsule in bytes")
+  c.insert("尾")
+  let (after, after_cursor) = c.display()
+  require(after == capsule + "尾" && after_cursor == after.length(), "append after capsule")
+  let area = cellbuf::Rect::new(2, 5, 40, 2)
+  let expected = 3 + columns(after)
+  require(c.cursor_position(area) is Some((expected, 5)), "cursor column counts double width")
+  let screen = cellbuf::ScreenBuf::new(50, 8)
+  c.draw(screen, area, Theme::dark(), true)
+  require(row_text(screen, 5).contains(capsule + "尾"), "draw custom capsule")
+  require(screen.cell(expected, 5).style.bg == Theme::dark().focus_border, "cursor highlight aligned")
+  let _ = c.handle(input::Event::Key(57356, 0, 1), 40)
+  let (front, front_cursor) = c.display()
+  require(front_cursor == 0 && front == after, "cursor before capsule")
+  require(c.cursor_position(area) is Some((3, 5)), "caret before capsule")
+  let _ = c.handle(input::Event::Key(57351, 0, 1), 40)
+  require(c.display().1 == capsule.length(), "one step crosses the whole capsule")
+  let after_x = 3 + columns(capsule)
+  require(c.cursor_position(area) is Some((after_x, 5)), "caret after capsule")
+  c.reset()
+  c.paste("1\n2\n3", fold=true)
+  require(c.display().0 == "[已粘贴 #1 · 3 行]", "reset keeps label")
+  c.set_paste_label(fn(_, _) { "" })
+  require(c.display().0 == "[Pasted #1 · 3 lines]", "empty label falls back")
+  c.set_paste_label(fn(id, lines) { "[#" + id.to_string() + "/" + lines.to_string() + "]" })
+  require(c.display().0 == "[#1/3]", "replaced label")
+  c.clear_paste_label()
+  require(c.display().0 == "[Pasted #1 · 3 lines]", "clear restores default")
 }
