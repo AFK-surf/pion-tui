@@ -169,13 +169,15 @@ jobs:
 
   windows:
     runs-on: windows-2025
-    timeout-minutes: 5
+    timeout-minutes: 3
     defaults:
       run:
         shell: bash
     env:
       CC: gcc
     steps:
+      - name: Start clock
+        run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
@@ -210,3 +212,11 @@ jobs:
           pionc test --release --locked
           gcc -std=c11 -Wall -Wextra -Werror packages/tty/native/tty_windows_test.c -o tty-test.exe
           ./tty-test.exe
+      - name: Report duration
+        if: always()
+        run: |
+          elapsed=$(( $(date +%s) - JOB_START_EPOCH ))
+          echo "Elapsed ${elapsed}s"
+          if [ "$elapsed" -gt 60 ]; then
+            echo "::warning title=CI duration > 60s::${elapsed}s"
+          fi
