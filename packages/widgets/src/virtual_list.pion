@@ -34,6 +34,9 @@ pub fn VirtualList::visible(self : VirtualList, total : Int, height : Int) -> (I
   (clamp(self.offset, 0, total), clamp(self.offset + height, 0, total))
 }
 
-pub fn VirtualList::hint(self : VirtualList, screen : cellbuf::ScreenBuf, area : cellbuf::Rect, theme : Theme) -> Unit {
-  if self.unseen > 0 { toast(screen, area, theme, "↓ " + self.unseen.to_string() + " 条新消息 (G)", false) }
+pub fn VirtualList::hint(self : VirtualList, screen : cellbuf::ScreenBuf, area : cellbuf::Rect, theme : Theme, text : String = "") -> Unit {
+  if self.unseen > 0 {
+    let label = if text != "" { text } else { "↓ " + self.unseen.to_string() + " 条新消息 (G)" }
+    toast(screen, area, theme, label, false)
+  }
 }

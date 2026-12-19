@@ -35,6 +35,7 @@ pub struct Composer {
   mut choices : Array[Completion]
   pub mut selected : Int
   mut completion_closed : Bool
+  mut paste_label : Option[(Int, Int) -> String]
 }
 
 pub enum ComposerAction {
@@ -45,7 +46,17 @@ pub enum ComposerAction {
 
 pub fn Composer::new() -> Composer {
   let blank = Edit::{text: "", cursor: 0, pastes: []}
-  Composer::{edit: blank, current: blank, undo: [], redo: [], history: [], recalling: -1, before_recall: blank, next_paste: 1, quote: "", choices: [], selected: 0, completion_closed: false}
+  Composer::{edit: blank, current: blank, undo: [], redo: [], history: [], recalling: -1, before_recall: blank, next_paste: 1, quote: "", choices: [], selected: 0, completion_closed: false, paste_label: None}
+}
+
+/// Sets how folded paste capsules are labelled. Arguments are the paste id and its line count.
+/// An empty result falls back to the default label. `reset` keeps this setting.
+pub fn Composer::set_paste_label(self : Composer, format : (Int, Int) -> String) -> Unit {
+  self.paste_label = Some(format)
+}
+
+pub fn Composer::clear_paste_label(self : Composer) -> Unit {
+  self.paste_label = None
 }
 
 pub fn Composer::reset(self : Composer) -> Unit {
@@ -160,7 +171,11 @@ pub fn Composer::display(self : Composer) -> (String, Int) {
       let mut folded = false
       for paste in self.current.pastes {
         if paste.folded && paste.start == span.start {
-          let capsule = "[Pasted #" + paste.id.to_string() + " · " + paste.lines.to_string() + " lines]"
+          let custom = match self.paste_label {
+            Some(format) => format(paste.id, paste.lines)
+            None => ""
+          }
+          let capsule = if custom != "" { custom } else { "[Pasted #" + paste.id.to_string() + " · " + paste.lines.to_string() + " lines]" }
           out.write_string(capsule)
           if self.current.cursor >= paste.end { cursor = cursor + capsule.length() - (paste.end - paste.start) }
           at = paste.end
