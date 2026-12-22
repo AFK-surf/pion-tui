@@ -310,6 +310,17 @@ static int append_key(WCHAR unit, WORD repeat) {
     return 0;
 }
 
+static int carries_text(const KEY_EVENT_RECORD *key) {
+    if (!key->bKeyDown) return 0;
+    if (key->uChar.UnicodeChar) return 1;
+    // Ctrl+Space and Ctrl+@ type NUL. AltGr also reports Ctrl, and its dead
+    // keys carry no character, so a key held with Alt is not one of them.
+    DWORD state = key->dwControlKeyState;
+    return (state & (LEFT_CTRL_PRESSED | RIGHT_CTRL_PRESSED)) &&
+           !(state & (LEFT_ALT_PRESSED | RIGHT_ALT_PRESSED)) &&
+           (key->wVirtualKeyCode == VK_SPACE || key->wVirtualKeyCode == '2');
+}
+
 static int drain_console(void) {
     INPUT_RECORD records[32];
     // Bound work under a continuous paste. Unread records keep the handle
@@ -324,7 +335,7 @@ static int drain_console(void) {
             if (records[i].EventType == WINDOW_BUFFER_SIZE_EVENT) resized = 1;
             if (records[i].EventType != KEY_EVENT) continue;
             KEY_EVENT_RECORD *key = &records[i].Event.KeyEvent;
-            if (key->bKeyDown && key->uChar.UnicodeChar &&
+            if (carries_text(key) &&
                 append_key(key->uChar.UnicodeChar, key->wRepeatCount)) return -1;
         }
     }
