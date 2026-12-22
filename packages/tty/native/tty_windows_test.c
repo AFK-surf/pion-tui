@@ -37,6 +37,18 @@ static void inject(WORD type, WCHAR unit, WORD repeat) {
     CHECK(n, 1);
 }
 
+static void inject_zero_key(BOOL down, WORD vk, DWORD state) {
+    INPUT_RECORD record = {0};
+    record.EventType = KEY_EVENT;
+    record.Event.KeyEvent.bKeyDown = down;
+    record.Event.KeyEvent.wRepeatCount = 1;
+    record.Event.KeyEvent.wVirtualKeyCode = vk;
+    record.Event.KeyEvent.dwControlKeyState = state;
+    DWORD n;
+    CHECK(WriteConsoleInputW(con_in, &record, 1, &n), TRUE);
+    CHECK(n, 1);
+}
+
 static void trace_queue(void) {
     INPUT_RECORD records[16];
     DWORD n;
@@ -45,10 +57,37 @@ static void trace_queue(void) {
         fprintf(stderr, "record type=%u", (unsigned)records[i].EventType);
         if (records[i].EventType == KEY_EVENT) {
             KEY_EVENT_RECORD *key = &records[i].Event.KeyEvent;
-            fprintf(stderr, " down=%d unit=%04x repeat=%u", (int)key->bKeyDown,
-                    (unsigned)key->uChar.UnicodeChar, (unsigned)key->wRepeatCount);
+            fprintf(stderr, " down=%d unit=%04x repeat=%u vk=%02x state=%lx", (int)key->bKeyDown,
+                    (unsigned)key->uChar.UnicodeChar, (unsigned)key->wRepeatCount,
+                    (unsigned)key->wVirtualKeyCode, (unsigned long)key->dwControlKeyState);
         }
         fputc('\n', stderr);
+    }
+}
+
+static void check_zero_keys(void) {
+    static const struct {
+        const char *name;
+        BOOL down;
+        WORD vk;
+        DWORD state;
+        int size;
+    } keys[] = {
+        {"left Ctrl+Space", TRUE, VK_SPACE, LEFT_CTRL_PRESSED, 1},
+        {"right Ctrl+Space", TRUE, VK_SPACE, RIGHT_CTRL_PRESSED, 1},
+        {"left Ctrl+@", TRUE, '2', LEFT_CTRL_PRESSED | SHIFT_PRESSED, 1},
+        {"right Ctrl+@", TRUE, '2', RIGHT_CTRL_PRESSED | SHIFT_PRESSED, 1},
+        {"Ctrl+Space release", FALSE, VK_SPACE, LEFT_CTRL_PRESSED, 0},
+        {"Ctrl+@ release", FALSE, '2', LEFT_CTRL_PRESSED | SHIFT_PRESSED, 0},
+        {"Space without Ctrl", TRUE, VK_SPACE, 0, 0},
+        {"Shift+2 without Ctrl", TRUE, '2', SHIFT_PRESSED, 0},
+        {"Ctrl alone", TRUE, VK_CONTROL, LEFT_CTRL_PRESSED, 0},
+        {"Ctrl+dead key", TRUE, VK_OEM_6, LEFT_CTRL_PRESSED, 0},
+        {"AltGr+2 dead key", TRUE, '2', LEFT_CTRL_PRESSED | RIGHT_ALT_PRESSED, 0},
+    };
+    for (size_t i = 0; i < sizeof keys / sizeof keys[0]; ++i) {
+        inject_zero_key(keys[i].down, keys[i].vk, keys[i].state);
+        check_read(keys[i].name, "", keys[i].size);
     }
 }
 
@@ -98,6 +137,11 @@ int main(void) {
     CHECK(tui_tty_wait(tui_tty_now() + 500), EV_RESIZE | EV_INPUT);
     check_read("VT input", text, 10);
 
+    // Conhost translates the key itself here, as it does for typed input.
+    inject_zero_key(TRUE, VK_SPACE, LEFT_CTRL_PRESSED);
+    trace_queue();
+    check_read("VT Ctrl+Space", "", 1);
+
     // Preserve the original INPUT_RECORD fields for repeat and focus tests.
     CHECK(SetConsoleMode(con_in, raw_in & ~ENABLE_VIRTUAL_TERMINAL_INPUT), TRUE);
     inject(FOCUS_EVENT, 0, 0);
@@ -107,6 +151,7 @@ int main(void) {
     inject(KEY_EVENT, 0x4e2d, 2);
     trace_queue();
     check_read("console records", text, 10);
+    check_zero_keys();
     inject(KEY_EVENT, 'x', 4100);
     CHECK(tui_tty_read(), 4096);
     CHECK(tui_tty_wake(1), 0);
