@@ -59,7 +59,7 @@ commit `rev` for all three TUI packages in place of the tag.
 app = { git = "https://github.com/AFK-surf/pion-tui.git", tag = "v0.1.0", subdir = "packages/app" }
 richtext = { git = "https://github.com/AFK-surf/pion-tui.git", tag = "v0.1.0", subdir = "packages/richtext" }
 input = { git = "https://github.com/AFK-surf/pion-tui.git", tag = "v0.1.0", subdir = "packages/input" }
-cellbuf = { git = "https://github.com/AFK-surf/pion-packages.git", rev = "26eb28af4370a72f8cd065d2e42409527c8dd447", subdir = "packages/cellbuf" }
+cellbuf = { git = "https://github.com/AFK-surf/pion-packages.git", rev = "c0d083591233b644110a32d47e8d51d6008a9580", subdir = "packages/cellbuf" }
 ```
 
 Use the **same pion-packages revision** as this workspace for every direct

@@ -33,7 +33,7 @@ jobs:
           { echo "PION_TOOLCHAIN_SHA256<<EOF"; cat TOOLCHAIN.sha256; echo EOF; } >> "$GITHUB_ENV"
       - name: Fetch prebuilt Pion
         id: pion
-        uses: AFK-surf/pion/.github/actions/setup-pion@3ce68b25c38f0c548c39889f92d0801c31f6e098
+        uses: AFK-surf/pion/.github/actions/setup-pion@b50e85852ecb57100de0e6ab2409bd8c8ebbb797
         with:
           mode: fetch
           pion-rev: ${{ env.PION_REV }}
@@ -109,7 +109,7 @@ jobs:
           { echo "PION_TOOLCHAIN_SHA256<<EOF"; cat TOOLCHAIN.sha256; echo EOF; } >> "$GITHUB_ENV"
       - name: Fetch prebuilt Pion
         id: pion
-        uses: AFK-surf/pion/.github/actions/setup-pion@3ce68b25c38f0c548c39889f92d0801c31f6e098
+        uses: AFK-surf/pion/.github/actions/setup-pion@b50e85852ecb57100de0e6ab2409bd8c8ebbb797
         with:
           mode: fetch
           pion-rev: ${{ env.PION_REV }}
@@ -196,7 +196,7 @@ jobs:
           { echo "PION_TOOLCHAIN_SHA256<<EOF"; tr -d '\r' < TOOLCHAIN.sha256; echo EOF; } >> "$GITHUB_ENV"
       - name: Fetch prebuilt Pion
         id: pion
-        uses: AFK-surf/pion/.github/actions/setup-pion@3ce68b25c38f0c548c39889f92d0801c31f6e098
+        uses: AFK-surf/pion/.github/actions/setup-pion@b50e85852ecb57100de0e6ab2409bd8c8ebbb797
         with:
           mode: fetch
           pion-rev: ${{ env.PION_REV }}

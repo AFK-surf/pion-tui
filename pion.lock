@@ -4,76 +4,76 @@ version = 1
 [[package]]
 name = "base64"
 git = "https://github.com/AFK-surf/pion-packages.git"
-ref = "rev:26eb28af4370a72f8cd065d2e42409527c8dd447"
-rev = "26eb28af4370a72f8cd065d2e42409527c8dd447"
+ref = "rev:c0d083591233b644110a32d47e8d51d6008a9580"
+rev = "c0d083591233b644110a32d47e8d51d6008a9580"
 subdir = "packages/base64"
 
 [[package]]
 name = "cellbuf"
 git = "https://github.com/AFK-surf/pion-packages.git"
-ref = "rev:26eb28af4370a72f8cd065d2e42409527c8dd447"
-rev = "26eb28af4370a72f8cd065d2e42409527c8dd447"
+ref = "rev:c0d083591233b644110a32d47e8d51d6008a9580"
+rev = "c0d083591233b644110a32d47e8d51d6008a9580"
 subdir = "packages/cellbuf"
 
 [[package]]
 name = "cli"
 git = "https://github.com/AFK-surf/pion-packages.git"
-ref = "rev:26eb28af4370a72f8cd065d2e42409527c8dd447"
-rev = "26eb28af4370a72f8cd065d2e42409527c8dd447"
+ref = "rev:c0d083591233b644110a32d47e8d51d6008a9580"
+rev = "c0d083591233b644110a32d47e8d51d6008a9580"
 subdir = "packages/cli"
 
 [[package]]
 name = "diff"
 git = "https://github.com/AFK-surf/pion-packages.git"
-ref = "rev:26eb28af4370a72f8cd065d2e42409527c8dd447"
-rev = "26eb28af4370a72f8cd065d2e42409527c8dd447"
+ref = "rev:c0d083591233b644110a32d47e8d51d6008a9580"
+rev = "c0d083591233b644110a32d47e8d51d6008a9580"
 subdir = "packages/diff"
 
 [[package]]
 name = "json"
 git = "https://github.com/AFK-surf/pion-packages.git"
-ref = "rev:26eb28af4370a72f8cd065d2e42409527c8dd447"
-rev = "26eb28af4370a72f8cd065d2e42409527c8dd447"
+ref = "rev:c0d083591233b644110a32d47e8d51d6008a9580"
+rev = "c0d083591233b644110a32d47e8d51d6008a9580"
 subdir = "packages/json"
 
 [[package]]
 name = "qrcode"
 git = "https://github.com/AFK-surf/pion-packages.git"
-ref = "rev:71e9943c8b2c302c1984694d38f6b3c10de142bb"
-rev = "71e9943c8b2c302c1984694d38f6b3c10de142bb"
+ref = "rev:c0d083591233b644110a32d47e8d51d6008a9580"
+rev = "c0d083591233b644110a32d47e8d51d6008a9580"
 subdir = "packages/qrcode"
 
 [[package]]
 name = "unicode_linebreak"
 git = "https://github.com/AFK-surf/pion-packages.git"
-ref = "rev:26eb28af4370a72f8cd065d2e42409527c8dd447"
-rev = "26eb28af4370a72f8cd065d2e42409527c8dd447"
+ref = "rev:c0d083591233b644110a32d47e8d51d6008a9580"
+rev = "c0d083591233b644110a32d47e8d51d6008a9580"
 subdir = "packages/unicode_linebreak"
 
 [[package]]
 name = "unicode_segment"
 git = "https://github.com/AFK-surf/pion-packages.git"
-ref = "rev:26eb28af4370a72f8cd065d2e42409527c8dd447"
-rev = "26eb28af4370a72f8cd065d2e42409527c8dd447"
+ref = "rev:c0d083591233b644110a32d47e8d51d6008a9580"
+rev = "c0d083591233b644110a32d47e8d51d6008a9580"
 subdir = "packages/unicode_segment"
 
 [[package]]
 name = "unicode_width"
 git = "https://github.com/AFK-surf/pion-packages.git"
-ref = "rev:26eb28af4370a72f8cd065d2e42409527c8dd447"
-rev = "26eb28af4370a72f8cd065d2e42409527c8dd447"
+ref = "rev:c0d083591233b644110a32d47e8d51d6008a9580"
+rev = "c0d083591233b644110a32d47e8d51d6008a9580"
 subdir = "packages/unicode_width"
 
 [[package]]
 name = "utf16"
 git = "https://github.com/AFK-surf/pion-packages.git"
-ref = "rev:26eb28af4370a72f8cd065d2e42409527c8dd447"
-rev = "26eb28af4370a72f8cd065d2e42409527c8dd447"
+ref = "rev:c0d083591233b644110a32d47e8d51d6008a9580"
+rev = "c0d083591233b644110a32d47e8d51d6008a9580"
 subdir = "packages/utf16"
 
 [[package]]
 name = "vt100"
 git = "https://github.com/AFK-surf/pion-packages.git"
-ref = "rev:26eb28af4370a72f8cd065d2e42409527c8dd447"
-rev = "26eb28af4370a72f8cd065d2e42409527c8dd447"
+ref = "rev:c0d083591233b644110a32d47e8d51d6008a9580"
+rev = "c0d083591233b644110a32d47e8d51d6008a9580"
 subdir = "packages/vt100"
