@@ -22,58 +22,58 @@ pub let CORE : Int = 4
 pub let AUX : Int = 8
 pub let RESUMED : Int = 16
 
-pub fn open() -> Bool { tui_tty_open() == 0 }
-pub fn restore() -> Unit { tui_tty_restore() }
-pub fn suspend() -> Bool { tui_tty_suspend() != 0 }
-pub fn suspended() -> Bool { tui_tty_suspended() != 0 }
-pub fn inline_origin(offset : Int) -> Unit { tui_tty_inline_origin(offset) }
+pub fn open() -> Bool { unsafe { tui_tty_open() } == 0 }
+pub fn restore() -> Unit { unsafe { tui_tty_restore() } }
+pub fn suspend() -> Bool { unsafe { tui_tty_suspend() } != 0 }
+pub fn suspended() -> Bool { unsafe { tui_tty_suspended() } != 0 }
+pub fn inline_origin(offset : Int) -> Unit { unsafe { tui_tty_inline_origin(offset) } }
 
 pub fn activate(kitty : Bool, grapheme : Bool) -> Bool {
-  tui_tty_activate(if kitty { 1 } else { 0 }, if grapheme { 1 } else { 0 }) == 0
+  unsafe { tui_tty_activate(if kitty { 1 } else { 0 }, if grapheme { 1 } else { 0 }) } == 0
 }
 
 pub fn set_mouse(enabled : Bool) -> Bool {
-  tui_tty_set_mouse(if enabled { 1 } else { 0 }) == 0
+  unsafe { tui_tty_set_mouse(if enabled { 1 } else { 0 }) } == 0
 }
 
-pub fn now_ms() -> Int64 { tui_tty_now() }
+pub fn now_ms() -> Int64 { unsafe { tui_tty_now() } }
 
 /// Wait until an absolute monotonic deadline. Pass -1 to block indefinitely.
-pub fn wait(deadline_ms : Int64) -> Int { tui_tty_wait(deadline_ms) }
+pub fn wait(deadline_ms : Int64) -> Int { unsafe { tui_tty_wait(deadline_ms) } }
 
 /// Wait on tty, resize and wake events. External core and auxiliary fds are POSIX-only.
 pub fn wait_fds(deadline_ms : Int64, core_fd : Int, aux_fd : Int) -> Int {
-  tui_tty_wait_fds(deadline_ms, core_fd, aux_fd)
+  unsafe { tui_tty_wait_fds(deadline_ms, core_fd, aux_fd) }
 }
 
 /// Stop using this borrowed wake token before restore. On Windows it is not a file descriptor.
-pub fn core_wake_fd() -> Int { tui_tty_core_wake_fd() }
+pub fn core_wake_fd() -> Int { unsafe { tui_tty_core_wake_fd() } }
 
 /// None means the terminal closed or a read failed. A transient read returns empty bytes.
 pub fn read() -> Option[Bytes] {
-  let n = tui_tty_read()
-  if n < 0 { None } else if n == 0 { Some(Bytes::new(0)) } else { Some(bytes_from_ptr(tui_tty_read_buffer(), n)) }
+  let n = unsafe { tui_tty_read() }
+  if n < 0 { None } else if n == 0 { Some(Bytes::new(0)) } else { Some(unsafe { bytes_from_ptr(tui_tty_read_buffer(), n) }) }
 }
 
 pub fn write(text : String) -> Bool {
   if text == "" { return true }
   let bytes = text.to_bytes()
-  tui_tty_write(bytes_data_ptr(bytes), bytes.length()) == 0
+  unsafe { tui_tty_write(bytes_data_ptr(bytes), bytes.length()) } == 0
 }
 
 pub fn size() -> (Int, Int) {
-  let size = tui_tty_size()
+  let size = unsafe { tui_tty_size() }
   if size == 0 { (80, 24) } else { (size & 0xffff, (size >> 16) & 0xffff) }
 }
 
-pub fn color_hint() -> Int { tui_tty_color_hint() }
+pub fn color_hint() -> Int { unsafe { tui_tty_color_hint() } }
 
 pub fn activate_inline(kitty : Bool, grapheme : Bool) -> Bool {
-  tui_tty_activate_mode(if kitty { 1 } else { 0 }, if grapheme { 1 } else { 0 }, 1) == 0
+  unsafe { tui_tty_activate_mode(if kitty { 1 } else { 0 }, if grapheme { 1 } else { 0 }, 1) } == 0
 }
 
 pub fn write_bytes(bytes : Bytes) -> Bool {
-  bytes.length() == 0 || tui_tty_write(bytes_data_ptr(bytes), bytes.length()) == 0
+  bytes.length() == 0 || unsafe { tui_tty_write(bytes_data_ptr(bytes), bytes.length()) } == 0
 }
 
 extern "C" fn tui_tty_wake(fd : Int) -> Int
@@ -82,11 +82,11 @@ extern "C" fn tui_tty_leave() -> Int
 extern "C" fn tui_tty_reenter() -> Int
 
 /// Notify the event loop via its borrowed wake token.
-pub fn wake(fd : Int) -> Bool { tui_tty_wake(fd) == 0 }
+pub fn wake(fd : Int) -> Bool { unsafe { tui_tty_wake(fd) } == 0 }
 
 /// Select before activation. Reapplied on resume.
-pub fn bracketed_paste(enabled : Bool) -> Unit { tui_tty_paste(if enabled { 1 } else { 0 }) }
+pub fn bracketed_paste(enabled : Bool) -> Unit { unsafe { tui_tty_paste(if enabled { 1 } else { 0 }) } }
 
 /// Give the terminal to an inherited-stdio child while keeping wake notifications active.
-pub fn leave() -> Bool { tui_tty_leave() == 0 }
-pub fn reenter() -> Bool { tui_tty_reenter() == 0 }
+pub fn leave() -> Bool { unsafe { tui_tty_leave() } == 0 }
+pub fn reenter() -> Bool { unsafe { tui_tty_reenter() } == 0 }
