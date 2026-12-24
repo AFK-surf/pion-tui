@@ -6,7 +6,7 @@ native=$!
 (python3 scripts/check-public.py) &
 public=$!
 pionc fmt --check
-pionc check --locked
+pionc check --include-tests --locked
 pionc test --release --locked
 wait "$native"
 wait "$public"
@@ -31,5 +31,5 @@ deps = re.sub(r'{ git = "https://github.com/AFK-surf/pion-tui\.git", tag = "[^"]
 (project / "pion.toml").write_text('[package]\nname = "consumer"\nversion = "0.1.0"\n\n' + deps)
 (project / "src/main.pion").write_text(docs.split("```pion\n")[1].split("```")[0])
 PY
-(cd "$consumer" && pionc check)
+(cd "$consumer" && pionc check --include-tests)
 echo "External consumer passed"

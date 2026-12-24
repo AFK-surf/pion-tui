@@ -208,7 +208,7 @@ jobs:
           test '${{ steps.pion.outputs.toolchain-hit }}' = true
           pionc fmt --check
           python scripts/check-public.py
-          pionc check --locked
+          pionc check --include-tests --locked
           pionc test --release --locked
           gcc -std=c11 -Wall -Wextra -Werror packages/tty/native/tty_windows_test.c -o tty-test.exe
           ./tty-test.exe
