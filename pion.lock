@@ -4,8 +4,8 @@ version = 1
 [[package]]
 name = "base64"
 git = "https://github.com/AFK-surf/pion-packages.git"
-ref = "rev:c0d083591233b644110a32d47e8d51d6008a9580"
-rev = "c0d083591233b644110a32d47e8d51d6008a9580"
+ref = "rev:75e17b814593d4f44a66b7fdbe3813ba1fdde49b"
+rev = "75e17b814593d4f44a66b7fdbe3813ba1fdde49b"
 subdir = "packages/base64"
 
 [[package]]
@@ -39,8 +39,8 @@ subdir = "packages/json"
 [[package]]
 name = "qrcode"
 git = "https://github.com/AFK-surf/pion-packages.git"
-ref = "rev:c0d083591233b644110a32d47e8d51d6008a9580"
-rev = "c0d083591233b644110a32d47e8d51d6008a9580"
+ref = "rev:75e17b814593d4f44a66b7fdbe3813ba1fdde49b"
+rev = "75e17b814593d4f44a66b7fdbe3813ba1fdde49b"
 subdir = "packages/qrcode"
 
 [[package]]
